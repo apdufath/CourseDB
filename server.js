@@ -1,95 +1,84 @@
-const express = require('express')
-const port = 8000
-const app = express()
+const express = require("express");
+const mongoose = require("mongoose");
 
-app.use(express.json())
+const app = express();
+const PORT = process.env.PORT || 3000;
+const MONGO_URI =
+  process.env.MONGO_URI || "mongodb://127.0.0.1:27017/CourseDB";
 
-let students = [
-  { id: 1, name: 'Ali', age: 20, grade: 'A' }
-]
+app.use(express.json());
 
+const courseSchema = new mongoose.Schema(
+  {
+    title: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    duration: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    instructor: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
 
-app.get('/', (req, res) => {
-  console.log('welcome')
-  res.send('welcome')
-})
+const Course = mongoose.model("Course", courseSchema);
 
+app.post(["/courses", "/api/courses"], async (request, response, next) => {
+  try {
+    const course = await Course.create(request.body);
+    response.status(201).json(course);
+  } catch (error) {
+    next(error);
+  }
+});
 
-app.get('/students', (req, res) => {
-  if (students.length === 0) {
-    console.log('good bye')
-    return res.status(200).json({ message: 'good bye', students: [] })
+app.get(["/courses", "/api/courses"], async (_request, response, next) => {
+  try {
+    const courses = await Course.find();
+    response.json(courses);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.use((error, _request, response, _next) => {
+  if (error instanceof SyntaxError && error.status === 400 && "body" in error) {
+    return response.status(400).json({ message: "Malformed JSON" });
   }
 
-  console.log(students)
-  return res.status(200).json(students)
-})
-
-
-app.get('/students/:id', (req, res) => {
-  const id = parseInt(req.params.id)
-  const student = students.find((s) => s.id === id)
-
-  if (!student) {
-    return res.status(404).json({ message: 'Student not found' })
+  if (error instanceof mongoose.Error.ValidationError) {
+    return response.status(400).json({
+      message: "Invalid course data",
+      errors: Object.values(error.errors).map((item) => item.message),
+    });
   }
 
-  res.status(200).json(student)
-})
+  console.error(error);
+  response.status(500).json({ message: "Internal server error" });
+});
 
+async function start() {
+  try {
+    await mongoose.connect(MONGO_URI);
+    console.log("Connected to MongoDB");
 
-app.post('/students', (req, res) => {
-  const { name, age, grade } = req.body
-
-  if (!name || !age || !grade) {
-    return res.status(400).json({ message: 'name, age and grade are required' })
+    app.listen(PORT, () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+    });
+  } catch (error) {
+    console.error("Failed to connect to MongoDB:", error.message);
+    process.exit(1);
   }
+}
 
-  const newStudent = {
-    id: students.length ? students[students.length - 1].id + 1 : 1,
-    name,
-    age,
-    grade
-  }
-
-  students.push(newStudent)
-  console.log('Student added:', newStudent)
-  res.status(201).json(newStudent)
-})
-
-
-app.patch('/students/:id', (req, res) => {
-  const id = parseInt(req.params.id)
-  const student = students.find((s) => s.id === id)
-
-  if (!student) {
-    return res.status(404).json({ message: 'Student not found' })
-  }
-
-  const { name, age, grade } = req.body
-
-  if (name !== undefined) student.name = name
-  if (age !== undefined) student.age = age
-  if (grade !== undefined) student.grade = grade
-
-  console.log('Student updated:', student)
-  res.status(200).json(student)
-})
-
-
-app.delete('/students/:id', (req, res) => {
-  const id = parseInt(req.params.id)
-  const index = students.findIndex((s) => s.id === id)
-
-  if (index === -1) {
-    return res.status(404).json({ message: 'Student not found' })
-  }
-
-  const deleted = students.splice(index, 1)[0]
-  console.log('Student deleted:', deleted)
-  res.status(200).json({ message: 'Student deleted', student: deleted })
-})
-
-app.listen(port, () => {
-  console.log(`Server running:${port}`)
-})
+start();
